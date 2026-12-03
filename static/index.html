@@ -228,11 +228,11 @@
         <div class="banner-content">
           <span class="module-tag">Module 2 &bull; Model Architecture & Benchmark</span>
           <h2>Lightweight Deep-Learning & Fused-Feature (FF) Pipeline</h2>
-          <p>Extracting deep features from MobileNetV1/V2/V3 and NASNetMobile, performing 50% feature dimensionality reduction, and constructing a fused representation classified via SoftMax.</p>
+          <p>Extracting deep features from MobileNetV3-Small &amp; MobileNetV2, performing 50% PCA feature reduction, and fusing with CLAHE color/smoke cues for SoftMax classification.</p>
         </div>
         <div class="banner-stats">
           <div class="stat-box highlight-best">
-            <span class="stat-num">94.66%</span>
+            <span class="stat-num">98.91%</span>
             <span class="stat-lbl">Fused Feature Accuracy</span>
           </div>
           <div class="stat-box">
@@ -241,7 +241,7 @@
           </div>
           <div class="stat-box">
             <span class="stat-num">4</span>
-            <span class="stat-lbl">Lightweight Backbones</span>
+            <span class="stat-lbl">Evaluated Models</span>
           </div>
           <div class="stat-box">
             <span class="stat-num">3-Fold</span>
@@ -266,8 +266,8 @@
             <div class="step-num">Phase 1</div>
             <div class="step-icon"><i data-lucide="camera"></i></div>
             <h4>UAV Image Collection & Resizing</h4>
-            <p>1200 Fire + 1200 No-Fire drone images resized to <strong>224&times;224</strong> with CLAHE contrast enhancement.</p>
-            <div class="step-badge">2400 Images</div>
+            <p>2,136 Fire + 2,136 No-Fire forest images resized to <strong>224&times;224</strong> with CLAHE contrast enhancement.</p>
+            <div class="step-badge">4,272 Images</div>
           </div>
           <div class="flow-arrow"><i data-lucide="arrow-right"></i></div>
 
@@ -276,8 +276,8 @@
             <div class="step-num">Phase 2</div>
             <div class="step-icon"><i data-lucide="layers"></i></div>
             <h4>Deep Feature Extraction</h4>
-            <p>Pretrained lightweight CNNs: <strong>MobileNetV1, V2, V3 & NASNetMobile</strong> extract dense spatial representations.</p>
-            <div class="step-badge">1024-1280 dims</div>
+            <p>Fine-tuned lightweight CNNs: <strong>MobileNetV3-Small &amp; MobileNetV2</strong> extract dense spatial representations.</p>
+            <div class="step-badge">576 &amp; 1280 dims</div>
           </div>
           <div class="flow-arrow"><i data-lucide="arrow-right"></i></div>
 
@@ -286,7 +286,7 @@
             <div class="step-num">Phase 3</div>
             <div class="step-icon"><i data-lucide="git-commit"></i></div>
             <h4>50% Reduction & Feature Fusion (FF)</h4>
-            <p>Dimensionality reduced by <strong>50%</strong> to prevent overfitting, then fused into unified discriminative vector.</p>
+            <p>Dimensionality reduced by <strong>50%</strong> via PCA to prevent overfitting, then fused with CLAHE color/smoke cues.</p>
             <div class="step-badge badge-glow">Fused Feature</div>
           </div>
           <div class="flow-arrow"><i data-lucide="arrow-right"></i></div>
@@ -296,8 +296,8 @@
             <div class="step-num">Phase 4</div>
             <div class="step-icon"><i data-lucide="award"></i></div>
             <h4>SoftMax & 3-Fold Validation</h4>
-            <p>SoftMax binary classification achieves superior <strong>94.66% accuracy</strong> across 3-fold cross-validation.</p>
-            <div class="step-badge badge-success">94.66% Accuracy</div>
+            <p>SoftMax binary classification achieves <strong>98.91% held-out</strong> and <strong>99.42% 3-fold CV</strong> accuracy.</p>
+            <div class="step-badge badge-success">98.91% Test Acc</div>
           </div>
         </div>
       </div>
@@ -311,11 +311,11 @@
               <i data-lucide="table" class="icon-accent"></i>
               <h3>Experimental Validation & Benchmark Comparison</h3>
             </div>
-            <span class="badge badge-success">Superior FF Accuracy: 94.66%</span>
+            <span class="badge badge-success">Held-Out Test Accuracy: 98.91%</span>
           </div>
 
           <p class="card-desc">
-            Experimental validation confirms that the proposed <strong>Fused Feature (FF) based classifier</strong> achieves superior accuracy (94.66%), outperforming all individual lightweight models.
+            Experimental validation on the 4,272-image forest fire dataset confirms that the trained <strong>MobileNetV3-Small (99.06%)</strong>, <strong>MobileNetV2 (98.60%)</strong>, and <strong>Fused-Feature (FF) classifier (98.91% held-out, 99.42% 3-fold CV)</strong> substantially outperform the color/smoke baseline (88.61%).
           </p>
 
           <div class="table-responsive">
@@ -339,27 +339,27 @@
 
           <!-- 3-Fold Cross-Validation Breakdown -->
           <div class="crossval-box">
-            <h4><i data-lucide="check-circle-2"></i> 3-Fold Cross-Validation Performance</h4>
+            <h4><i data-lucide="check-circle-2"></i> 3-Fold Cross-Validation Performance (Fused-Feature)</h4>
             <div class="fold-grid">
               <div class="fold-card">
                 <span class="fold-name">Fold 1</span>
-                <span class="fold-val">94.50%</span>
-                <span class="fold-meta">800 Val Images</span>
+                <span class="fold-val">99.51%</span>
+                <span class="fold-meta">1,424 Val Images</span>
               </div>
               <div class="fold-card">
                 <span class="fold-name">Fold 2</span>
-                <span class="fold-val">94.88%</span>
-                <span class="fold-meta">800 Val Images</span>
+                <span class="fold-val">99.02%</span>
+                <span class="fold-meta">1,424 Val Images</span>
               </div>
               <div class="fold-card">
                 <span class="fold-name">Fold 3</span>
-                <span class="fold-val">94.60%</span>
-                <span class="fold-meta">800 Val Images</span>
+                <span class="fold-val">99.72%</span>
+                <span class="fold-meta">1,424 Val Images</span>
               </div>
               <div class="fold-card fold-mean">
                 <span class="fold-name">Mean Accuracy</span>
-                <span class="fold-val">94.66%</span>
-                <span class="fold-meta">&plusmn; 0.16% Std Dev</span>
+                <span class="fold-val">99.42%</span>
+                <span class="fold-meta">&plusmn; 0.29% Std Dev</span>
               </div>
             </div>
           </div>
@@ -428,11 +428,11 @@
             <span class="stat-lbl">Edge Inference Latency</span>
           </div>
           <div class="stat-box">
-            <span class="stat-num">94.67%</span>
+            <span class="stat-num">99.06%</span>
             <span class="stat-lbl">Sensitivity (Recall)</span>
           </div>
           <div class="stat-box">
-            <span class="stat-num">94.67%</span>
+            <span class="stat-num">98.75%</span>
             <span class="stat-lbl">Specificity</span>
           </div>
         </div>
@@ -506,11 +506,10 @@
             <div class="model-select-group">
               <label for="select-inference-model"><i data-lucide="cpu"></i> Active Classifier:</label>
               <select id="select-inference-model">
-                <option value="fused_feature" selected>Proposed Fused-Feature (FF) [94.66% Acc]</option>
-                <option value="mobilenet_v3">MobileNetV3-Small [92.18% Acc]</option>
-                <option value="mobilenet_v2">MobileNetV2 [91.25% Acc]</option>
-                <option value="mobilenet_v1">MobileNetV1 [89.42% Acc]</option>
-                <option value="nasnet_mobile">NASNetMobile [90.75% Acc]</option>
+                <option value="fused_feature" selected>Proposed Fused-Feature (FF) Classifier [98.91% Acc]</option>
+                <option value="mobilenet_v3">MobileNetV3-Small (Trained) [99.06% Acc]</option>
+                <option value="mobilenet_v2">MobileNetV2 (Trained) [98.60% Acc]</option>
+                <option value="domain_baseline">CLAHE Color/Smoke/Thermal Baseline [88.61% Acc]</option>
               </select>
             </div>
 
@@ -594,11 +593,11 @@
             </div>
           </div>
 
-          <!-- Interactive Confusion Matrix (2400 UAV Images) -->
+          <!-- Interactive Confusion Matrix (641 Held-Out Test Images) -->
           <div class="confusion-matrix-section">
             <div class="cm-header">
-              <h4>Confusion Matrix Validation (2,400 UAV Images)</h4>
-              <span class="badge badge-success">Overall Accuracy: 94.66%</span>
+              <h4>Held-Out Test Confusion Matrix (641 Images)</h4>
+              <span class="badge badge-success">Test Accuracy: 98.91%</span>
             </div>
 
             <div class="cm-wrapper">
@@ -607,28 +606,28 @@
                 <div class="cm-col-header">Predicted Fire</div>
                 <div class="cm-col-header">Predicted No-Fire</div>
 
-                <div class="cm-row-header">Actual Fire (1200)</div>
+                <div class="cm-row-header">Actual Fire (320)</div>
                 <div class="cm-cell tp-cell">
                   <span class="cm-label">True Positive (TP)</span>
-                  <span class="cm-num">1,136</span>
-                  <span class="cm-pct">94.67%</span>
+                  <span class="cm-num">317</span>
+                  <span class="cm-pct">99.06%</span>
                 </div>
                 <div class="cm-cell fn-cell">
                   <span class="cm-label">False Negative (FN)</span>
-                  <span class="cm-num">64</span>
-                  <span class="cm-pct">5.33%</span>
+                  <span class="cm-num">3</span>
+                  <span class="cm-pct">0.94%</span>
                 </div>
 
-                <div class="cm-row-header">Actual No-Fire (1200)</div>
+                <div class="cm-row-header">Actual No-Fire (321)</div>
                 <div class="cm-cell fp-cell">
                   <span class="cm-label">False Positive (FP)</span>
-                  <span class="cm-num">64</span>
-                  <span class="cm-pct">5.33%</span>
+                  <span class="cm-num">4</span>
+                  <span class="cm-pct">1.25%</span>
                 </div>
                 <div class="cm-cell tn-cell">
                   <span class="cm-label">True Negative (TN)</span>
-                  <span class="cm-num">1,136</span>
-                  <span class="cm-pct">94.67%</span>
+                  <span class="cm-num">317</span>
+                  <span class="cm-pct">98.75%</span>
                 </div>
               </div>
             </div>
@@ -637,23 +636,23 @@
             <div class="metric-formulas-grid">
               <div class="formula-chip">
                 <span class="chip-title">Accuracy (AC)</span>
-                <code>(TP+TN) / Total = <strong>94.66%</strong></code>
+                <code>(TP+TN) / Total = <strong>98.91%</strong></code>
               </div>
               <div class="formula-chip">
                 <span class="chip-title">Precision (PR)</span>
-                <code>TP / (TP+FP) = <strong>94.67%</strong></code>
+                <code>TP / (TP+FP) = <strong>98.75%</strong></code>
               </div>
               <div class="formula-chip">
                 <span class="chip-title">Sensitivity (SE)</span>
-                <code>TP / (TP+FN) = <strong>94.67%</strong></code>
+                <code>TP / (TP+FN) = <strong>99.06%</strong></code>
               </div>
               <div class="formula-chip">
                 <span class="chip-title">Specificity (SP)</span>
-                <code>TN / (TN+FP) = <strong>94.67%</strong></code>
+                <code>TN / (TN+FP) = <strong>98.75%</strong></code>
               </div>
               <div class="formula-chip">
                 <span class="chip-title">F1-Score (FS)</span>
-                <code>2TP / (2TP+FN+FP) = <strong>94.67%</strong></code>
+                <code>2TP / (2TP+FN+FP) = <strong>98.91%</strong></code>
               </div>
             </div>
           </div>

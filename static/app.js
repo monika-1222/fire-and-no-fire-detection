@@ -105,6 +105,26 @@ async function loadMetrics() {
     state.metricsData = data;
     renderMetricsTable(data.models);
     renderModelsChart('bar');
+
+    const selectEl = document.getElementById('select-inference-model');
+    if (selectEl && data.models) {
+      const order = ['fused_feature', 'mobilenet_v3', 'mobilenet_v2', 'domain_baseline'];
+      const keys = order.filter(k => Boolean(data.models[k]));
+      Object.keys(data.models).forEach(k => {
+        if (!keys.includes(k)) keys.push(k);
+      });
+      if (keys.length > 0) {
+        selectEl.innerHTML = '';
+        keys.forEach(k => {
+          const m = data.models[k];
+          const opt = document.createElement('option');
+          opt.value = k;
+          opt.textContent = `${m.name} [${m.accuracy.toFixed(2)}% Acc]`;
+          if (k === state.activeModel) opt.selected = true;
+          selectEl.appendChild(opt);
+        });
+      }
+    }
   } catch (err) {
     console.error('Error loading metrics:', err);
   }
@@ -327,6 +347,40 @@ function setupFileUpload() {
   }
 }
 
+async function normalizeImageForUpload(dataUrl, maxDim = 1024) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        const origW = w;
+        const origH = h;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const jpegUrl = canvas.toDataURL('image/jpeg', 0.90);
+        resolve({ dataUrl: jpegUrl, origWidth: origW, origHeight: origH });
+      } catch (e) {
+        resolve({ dataUrl, origWidth: null, origHeight: null });
+      }
+    };
+    img.onerror = () => resolve({ dataUrl, origWidth: null, origHeight: null });
+    img.src = dataUrl;
+  });
+}
+
 async function handleCustomFile(file) {
   if (!file) return;
 
@@ -341,15 +395,19 @@ async function handleCustomFile(file) {
   };
 
   reader.onload = async (e) => {
-    const dataUrl = e.target.result;
+    const rawDataUrl = e.target.result;
     const imgRaw = document.getElementById('img-raw');
     const hudImg = document.getElementById('drone-live-feed');
-    if (imgRaw) imgRaw.src = dataUrl;
-    if (hudImg) hudImg.src = dataUrl;
+    if (imgRaw) imgRaw.src = rawDataUrl;
+    if (hudImg) hudImg.src = rawDataUrl;
 
     try {
+      const normalized = await normalizeImageForUpload(rawDataUrl, 1024);
+      const uploadDataUrl = normalized.dataUrl;
+
       const payload = {
-        image_base64: dataUrl,
+        image_base64: uploadDataUrl,
+        filename: fileName,
         clip_limit: state.clipLimit,
         tile_size: state.tileSize
       };
@@ -361,8 +419,13 @@ async function handleCustomFile(file) {
       });
 
       if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `Server responded with ${res.status}`);
+        const errText = await res.text().catch(() => '');
+        let errMsg = `Server responded with ${res.status}`;
+        try {
+          const errJson = JSON.parse(errText);
+          errMsg = errJson.error || errJson.detail || errMsg;
+        } catch (_) {}
+        throw new Error(errMsg);
       }
       const data = await res.json();
 
@@ -384,11 +447,16 @@ async function handleCustomFile(file) {
       }
 
       updateCLAHEVisuals(data);
+      if (normalized.origWidth && normalized.origHeight) {
+        const lblRes = document.getElementById('lbl-raw-res');
+        if (lblRes) lblRes.textContent = `${normalized.origWidth}x${normalized.origHeight}`;
+      }
 
-      // Predict on the newly saved image sample_path directly via JSON
+      // Predict on the uploaded image via JSON
       const predPayload = {
         sample_path: data.saved_url || state.currentSample,
-        image_base64: dataUrl,
+        image_base64: uploadDataUrl,
+        filename: fileName,
         model_key: state.activeModel,
         clip_limit: state.clipLimit,
         tile_size: state.tileSize
@@ -400,12 +468,23 @@ async function handleCustomFile(file) {
         body: JSON.stringify(predPayload)
       });
 
-      if (!pRes.ok) throw new Error('Prediction failed');
+      if (!pRes.ok) {
+        const pErrText = await pRes.text().catch(() => '');
+        let pErrMsg = `Prediction failed (${pRes.status})`;
+        try {
+          const pErrJson = JSON.parse(pErrText);
+          pErrMsg = pErrJson.error || pErrJson.detail || pErrMsg;
+        } catch (_) {}
+        throw new Error(pErrMsg);
+      }
       const pData = await pRes.json();
       state.lastPrediction = pData;
       updatePredictionVisuals(pData);
 
-      showUploadStatus(`✓ Processed & Classified: ${fileName} (${data.original_resolution})`, 'success');
+      const resText = (normalized.origWidth && normalized.origHeight)
+        ? `${normalized.origWidth}x${normalized.origHeight}`
+        : data.original_resolution;
+      showUploadStatus(`✓ Processed & Classified: ${fileName} (${resText})`, 'success');
     } catch (err) {
       console.error('Upload processing error:', err);
       showUploadStatus(`Error: ${err.message}`, 'error');
@@ -416,13 +495,16 @@ async function handleCustomFile(file) {
 }
 
 async function triggerCLAHE() {
-  const formData = new FormData();
-  formData.append('sample_path', state.currentSample);
-  formData.append('clip_limit', state.clipLimit);
-  formData.append('tile_size', state.tileSize);
-
   try {
-    const res = await fetch('/api/preprocess', { method: 'POST', body: formData });
+    const res = await fetch('/api/preprocess', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sample_path: state.currentSample,
+        clip_limit: state.clipLimit,
+        tile_size: state.tileSize
+      })
+    });
     if (!res.ok) throw new Error('CLAHE API error');
     const data = await res.json();
     updateCLAHEVisuals(data);
@@ -510,9 +592,13 @@ function renderMetricsTable(models) {
   if (!tbody) return;
   tbody.innerHTML = '';
 
-  const order = ['mobilenet_v1', 'mobilenet_v2', 'mobilenet_v3', 'nasnet_mobile', 'fused_feature'];
+  const preferredOrder = ['domain_baseline', 'mobilenet_v1', 'mobilenet_v2', 'mobilenet_v3', 'nasnet_mobile', 'fused_feature'];
+  const keys = preferredOrder.filter(k => Boolean(models[k]));
+  Object.keys(models).forEach(k => {
+    if (!keys.includes(k)) keys.push(k);
+  });
 
-  order.forEach(key => {
+  keys.forEach(key => {
     const m = models[key];
     if (!m) return;
     const isBest = m.is_best;
@@ -522,7 +608,7 @@ function renderMetricsTable(models) {
     tr.innerHTML = `
       <td>
         <strong>${m.name}</strong>
-        ${isBest ? '<span class="best-badge">BEST (94.66%)</span>' : ''}
+        ${isBest ? `<span class="best-badge">BEST (${m.accuracy.toFixed(2)}%)</span>` : ''}
       </td>
       <td><code>${m.params}</code></td>
       <td><code>${m.latency_ms} ms</code></td>
@@ -540,28 +626,11 @@ function renderModelsChart(type = 'bar') {
   if (!ctx || !state.metricsData) return;
 
   const models = state.metricsData.models;
-  const labels = ['MobileNetV1', 'MobileNetV2', 'MobileNetV3', 'NASNetMobile', 'Proposed FF'];
-  const accs = [
-    models.mobilenet_v1.accuracy,
-    models.mobilenet_v2.accuracy,
-    models.mobilenet_v3.accuracy,
-    models.nasnet_mobile.accuracy,
-    models.fused_feature.accuracy
-  ];
-  const precs = [
-    models.mobilenet_v1.precision,
-    models.mobilenet_v2.precision,
-    models.mobilenet_v3.precision,
-    models.nasnet_mobile.precision,
-    models.fused_feature.precision
-  ];
-  const f1s = [
-    models.mobilenet_v1.f1_score,
-    models.mobilenet_v2.f1_score,
-    models.mobilenet_v3.f1_score,
-    models.nasnet_mobile.f1_score,
-    models.fused_feature.f1_score
-  ];
+  const preferredOrder = ['domain_baseline', 'mobilenet_v1', 'mobilenet_v2', 'mobilenet_v3', 'nasnet_mobile', 'fused_feature'];
+  const keys = preferredOrder.filter(k => Boolean(models[k]));
+  const labels = keys.map(k => models[k].name.replace(' (Trained)', '').replace('Proposed Fused-Feature (FF) Classifier', 'Proposed FF').replace('CLAHE Color/Smoke/Thermal Baseline', 'Color/Smoke Baseline'));
+  const accs = keys.map(k => models[k].accuracy);
+  const f1s = keys.map(k => models[k].f1_score);
 
   if (state.charts.models) {
     state.charts.models.destroy();
@@ -574,46 +643,31 @@ function renderModelsChart(type = 'bar') {
   });
 
   if (type === 'radar') {
+    const ff = models.fused_feature || models[keys[keys.length - 1]];
+    const v3 = models.mobilenet_v3 || models[keys[0]];
+    const base = models.domain_baseline || models.mobilenet_v1 || models[keys[0]];
     state.charts.models = new Chart(ctx, {
       type: 'radar',
       data: {
         labels: ['Accuracy', 'Precision', 'Sensitivity', 'Specificity', 'F1-Score'],
         datasets: [
           {
-            label: 'Proposed Fused-Feature (FF)',
-            data: [
-              models.fused_feature.accuracy,
-              models.fused_feature.precision,
-              models.fused_feature.sensitivity,
-              models.fused_feature.specificity,
-              models.fused_feature.f1_score
-            ],
+            label: ff.name,
+            data: [ff.accuracy, ff.precision, ff.sensitivity, ff.specificity, ff.f1_score],
             borderColor: '#a78bfa',
             backgroundColor: 'rgba(167, 139, 250, 0.25)',
             borderWidth: 2
           },
           {
-            label: 'MobileNetV3-Small',
-            data: [
-              models.mobilenet_v3.accuracy,
-              models.mobilenet_v3.precision,
-              models.mobilenet_v3.sensitivity,
-              models.mobilenet_v3.specificity,
-              models.mobilenet_v3.f1_score
-            ],
+            label: v3.name,
+            data: [v3.accuracy, v3.precision, v3.sensitivity, v3.specificity, v3.f1_score],
             borderColor: '#38bdf8',
             backgroundColor: 'rgba(56, 189, 248, 0.1)',
             borderWidth: 1.5
           },
           {
-            label: 'MobileNetV1',
-            data: [
-              models.mobilenet_v1.accuracy,
-              models.mobilenet_v1.precision,
-              models.mobilenet_v1.sensitivity,
-              models.mobilenet_v1.specificity,
-              models.mobilenet_v1.f1_score
-            ],
+            label: base.name,
+            data: [base.accuracy, base.precision, base.sensitivity, base.specificity, base.f1_score],
             borderColor: '#9ca3af',
             backgroundColor: 'rgba(156, 163, 175, 0.05)',
             borderWidth: 1
@@ -625,7 +679,7 @@ function renderModelsChart(type = 'bar') {
         maintainAspectRatio: false,
         scales: {
           r: {
-            min: 85,
+            min: Math.max(50, Math.floor(Math.min(...accs) - 5)),
             max: 100,
             grid: { color: 'rgba(255, 255, 255, 0.08)' },
             pointLabels: { color: '#9ca3af', font: { family: 'Outfit', size: 10 } },
@@ -646,20 +700,8 @@ function renderModelsChart(type = 'bar') {
           {
             label: 'Accuracy (%)',
             data: accs,
-            backgroundColor: [
-              'rgba(56, 189, 248, 0.5)',
-              'rgba(56, 189, 248, 0.5)',
-              'rgba(56, 189, 248, 0.65)',
-              'rgba(56, 189, 248, 0.5)',
-              'rgba(255, 69, 0, 0.85)' // Fused feature gets fire accent
-            ],
-            borderColor: [
-              '#38bdf8',
-              '#38bdf8',
-              '#38bdf8',
-              '#38bdf8',
-              '#ff4500'
-            ],
+            backgroundColor: keys.map(k => models[k].is_best ? 'rgba(255, 69, 0, 0.85)' : 'rgba(56, 189, 248, 0.55)'),
+            borderColor: keys.map(k => models[k].is_best ? '#ff4500' : '#38bdf8'),
             borderWidth: 1.5,
             borderRadius: 6
           },
@@ -685,7 +727,7 @@ function renderModelsChart(type = 'bar') {
             ticks: { color: '#9ca3af', font: { family: 'Outfit', size: 10 } }
           },
           y: {
-            min: 85,
+            min: Math.max(50, Math.floor(Math.min(...accs, ...f1s) - 5)),
             max: 100,
             grid: { color: 'rgba(255, 255, 255, 0.05)' },
             ticks: { color: '#9ca3af', font: { family: 'JetBrains Mono', size: 9 } }
@@ -789,14 +831,17 @@ function cycleNextSample() {
 }
 
 async function runPrediction() {
-  const formData = new FormData();
-  formData.append('sample_path', state.currentSample);
-  formData.append('model_key', state.activeModel);
-  formData.append('clip_limit', state.clipLimit);
-  formData.append('tile_size', state.tileSize);
-
   try {
-    const res = await fetch('/api/predict', { method: 'POST', body: formData });
+    const res = await fetch('/api/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sample_path: state.currentSample,
+        model_key: state.activeModel,
+        clip_limit: state.clipLimit,
+        tile_size: state.tileSize
+      })
+    });
     if (!res.ok) throw new Error('Prediction API error');
     const data = await res.json();
     state.lastPrediction = data;

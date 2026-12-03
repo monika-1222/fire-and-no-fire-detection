@@ -5,6 +5,7 @@ __pycache__
 .vercel
 images/
 download_kaggle_dataset.py
+train_models.py
 static/uploads/*.jpg
 static/uploads/*.avif
 !static/uploads/.gitkeep

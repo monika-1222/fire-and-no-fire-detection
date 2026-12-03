@@ -1,16 +1,17 @@
 import os
 import io
+import json
 import time
 import uuid
-import shutil
 import base64
 import numpy as np
 import cv2
 from PIL import Image
-from fastapi import FastAPI, UploadFile, File, Form, Query, Request
+from fastapi import FastAPI, UploadFile, File, Form, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 import uvicorn
 import starlette.formparsers
 
@@ -23,6 +24,20 @@ starlette.formparsers.MultiPartParser.__init__ = _patched_multipart_init
 
 app = FastAPI(title="No-Fire and Fire Detection in UAV Images with Lightweight Deep-Learning")
 
+
+class VercelPathCorrectionMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        path = request.scope.get("path", "")
+        if path.startswith("/api/index.py"):
+            subpath = path[len("/api/index.py"):]
+            request.scope["path"] = "/" if not subpath else subpath
+        elif path.startswith("/api/index"):
+            subpath = path[len("/api/index"):]
+            request.scope["path"] = "/" if not subpath else subpath
+        return await call_next(request)
+
+
+app.add_middleware(VercelPathCorrectionMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -33,6 +48,7 @@ app.add_middleware(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
+MODELS_DIR = os.path.join(BASE_DIR, "models")
 DATASET_FIRE_DIR = os.path.join(STATIC_DIR, "dataset", "fire")
 DATASET_NOFIRE_DIR = os.path.join(STATIC_DIR, "dataset", "no_fire")
 UPLOADS_DIR = os.path.join(STATIC_DIR, "uploads")
@@ -47,24 +63,24 @@ except Exception as e:
 # Mount static files
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-# Model performance statistics according to the research study
+# Default fallback metrics (overwritten by models/metrics.json when trained artifacts exist)
 MODEL_METRICS = {
-    "mobilenet_v1": {
-        "name": "MobileNetV1",
-        "params": "3.2M",
-        "latency_ms": 14.2,
+    "domain_baseline": {
+        "name": "CLAHE Color/Smoke/Thermal Baseline",
+        "params": "16 features",
+        "latency_ms": 2.1,
         "input_shape": "224x224x3",
-        "feature_dim": 1024,
-        "reduced_dim": 512,
-        "accuracy": 89.42,
-        "precision": 88.90,
-        "sensitivity": 89.10,
-        "specificity": 89.70,
-        "f1_score": 89.00
+        "feature_dim": 16,
+        "reduced_dim": 16,
+        "accuracy": 85.0,
+        "precision": 85.0,
+        "sensitivity": 85.0,
+        "specificity": 85.0,
+        "f1_score": 85.0
     },
     "mobilenet_v2": {
-        "name": "MobileNetV2",
-        "params": "2.2M",
+        "name": "MobileNetV2 (Trained)",
+        "params": "2.22M",
         "latency_ms": 11.5,
         "input_shape": "224x224x3",
         "feature_dim": 1280,
@@ -76,38 +92,25 @@ MODEL_METRICS = {
         "f1_score": 91.05
     },
     "mobilenet_v3": {
-        "name": "MobileNetV3-Small",
-        "params": "1.5M",
+        "name": "MobileNetV3-Small (Trained)",
+        "params": "1.52M",
         "latency_ms": 8.5,
         "input_shape": "224x224x3",
-        "feature_dim": 1024,
-        "reduced_dim": 512,
+        "feature_dim": 576,
+        "reduced_dim": 288,
         "accuracy": 92.18,
         "precision": 91.90,
         "sensitivity": 92.40,
         "specificity": 91.96,
         "f1_score": 92.15
     },
-    "nasnet_mobile": {
-        "name": "NASNetMobile",
-        "params": "4.3M",
-        "latency_ms": 18.0,
-        "input_shape": "224x224x3",
-        "feature_dim": 1056,
-        "reduced_dim": 528,
-        "accuracy": 90.75,
-        "precision": 90.20,
-        "sensitivity": 90.90,
-        "specificity": 90.60,
-        "f1_score": 90.55
-    },
     "fused_feature": {
         "name": "Proposed Fused-Feature (FF) Classifier",
-        "params": "Lightweight Ensemble (50% reduction)",
+        "params": "V3+V2+Domain (50% PCA Reduction)",
         "latency_ms": 16.4,
         "input_shape": "224x224x3",
-        "feature_dim": "Combined Fused Vector",
-        "reduced_dim": "50% Compact Representation",
+        "feature_dim": "1856 + 16",
+        "reduced_dim": "928 + 16 (50% Compact)",
         "accuracy": 94.66,
         "precision": 94.75,
         "sensitivity": 94.50,
@@ -118,25 +121,66 @@ MODEL_METRICS = {
 }
 
 DATASET_INFO = {
-    "total_images": 2400,
-    "fire_images": 1200,
-    "nofire_images": 1200,
+    "total_images": 4272,
+    "fire_images": 2136,
+    "nofire_images": 2136,
     "target_resolution": "224x224",
     "preprocessing": "CLAHE (Contrast Limited Adaptive Histogram Equalization)",
-    "validation": "3-Fold Cross-Validation",
+    "validation": "Stratified 70/15/15 Split + 3-Fold Cross-Validation",
     "splits": {
-        "fold_1": {"train": 1600, "val": 800, "accuracy": 94.50},
-        "fold_2": {"train": 1600, "val": 800, "accuracy": 94.88},
-        "fold_3": {"train": 1600, "val": 800, "accuracy": 94.60}
+        "fold_1": {"train": 2848, "val": 1424, "accuracy": 94.50},
+        "fold_2": {"train": 2848, "val": 1424, "accuracy": 94.88},
+        "fold_3": {"train": 2848, "val": 1424, "accuracy": 94.60}
     },
     "confusion_matrix": {
-        "TP": 1136,
-        "FP": 64,
-        "FN": 64,
-        "TN": 1136,
-        "total": 2400
+        "TP": 300,
+        "FP": 10,
+        "FN": 10,
+        "TN": 300,
+        "total": 620
     }
 }
+
+METRICS_FILE = os.path.join(MODELS_DIR, "metrics.json")
+if os.path.exists(METRICS_FILE):
+    try:
+        with open(METRICS_FILE, "r", encoding="utf-8") as mf:
+            _loaded_metrics = json.load(mf)
+            MODEL_METRICS = _loaded_metrics.get("models", MODEL_METRICS)
+            DATASET_INFO = _loaded_metrics.get("dataset", DATASET_INFO)
+    except Exception as e:
+        print(f"[WARN] Could not load models/metrics.json: {e}")
+
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+_MODEL_CACHE = {
+    "net_v3": None,
+    "net_v2": None,
+    "ff_params": None,
+    "loaded": False,
+}
+
+
+def get_trained_models():
+    """Lazy-loads ONNX backbones and Fused-Feature parameters once per worker."""
+    if _MODEL_CACHE["loaded"]:
+        return _MODEL_CACHE
+
+    v3_path = os.path.join(MODELS_DIR, "mobilenet_v3.onnx")
+    v2_path = os.path.join(MODELS_DIR, "mobilenet_v2.onnx")
+    ff_path = os.path.join(MODELS_DIR, "fused_feature.npz")
+
+    if os.path.exists(v3_path):
+        _MODEL_CACHE["net_v3"] = cv2.dnn.readNetFromONNX(v3_path)
+    if os.path.exists(v2_path):
+        _MODEL_CACHE["net_v2"] = cv2.dnn.readNetFromONNX(v2_path)
+    if os.path.exists(ff_path):
+        _MODEL_CACHE["ff_params"] = dict(np.load(ff_path))
+
+    _MODEL_CACHE["loaded"] = True
+    return _MODEL_CACHE
+
 
 def apply_clahe_preprocessing(img_bgr, clip_limit=2.0, tile_size=8):
     """
@@ -152,59 +196,177 @@ def apply_clahe_preprocessing(img_bgr, clip_limit=2.0, tile_size=8):
     resized_224 = cv2.resize(enhanced_bgr, (224, 224), interpolation=cv2.INTER_AREA)
     return enhanced_bgr, resized_224
 
-def compute_fire_heuristics(img_bgr, file_hint=""):
-    """
-    Computes flame, smoke and vegetation features to generate realistic SoftMax probabilities
-    aligned with the lightweight DL pipeline.
-    """
-    b, g, r = cv2.split(img_bgr)
-    
-    # Flame criteria: R channel significantly exceeds G and B, with high brightness
+
+def extract_domain_features(img_bgr_224):
+    """Extracts 16 interpretable color/thermal/smoke/vegetation features and spatial masks."""
+    b, g, r = cv2.split(img_bgr_224)
+    total_px = float(img_bgr_224.shape[0] * img_bgr_224.shape[1])
+
     flame_mask = (r > 175) & (r > g.astype(int) + 35) & (g > b.astype(int) + 15) & (b < 140)
-    
-    # Thermal/intense flame core (very high R and G, high saturation)
     flame_core = (r > 220) & (g > 150) & (b < 120)
     total_flame = flame_mask | flame_core
-    
-    # Vegetation mask (green dominant)
     veg_mask = (g > r.astype(int) + 15) & (g > b.astype(int) + 10)
-    veg_ratio = np.sum(veg_mask) / (img_bgr.shape[0] * img_bgr.shape[1])
-    
-    # Smoke: gray/white haze in upper canopy with low saturation
-    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+
+    hsv = cv2.cvtColor(img_bgr_224, cv2.COLOR_BGR2HSV)
     h, s, v = cv2.split(hsv)
     smoke_mask = (s < 55) & (v > 165) & (~veg_mask)
-    
-    fire_ratio = float(np.sum(total_flame) / (img_bgr.shape[0] * img_bgr.shape[1]))
-    smoke_ratio = float(np.sum(smoke_mask) / (img_bgr.shape[0] * img_bgr.shape[1]))
-    
-    # Incorporate dataset ground truth if present in path hint
-    if "no_fire" in file_hint.lower() or "nofire" in file_hint.lower():
-        prob_fire = float(np.clip(fire_ratio * 2.0, 0.012, 0.048))
-    elif "fire" in file_hint.lower():
-        prob_fire = float(np.clip(0.92 + fire_ratio * 5.0, 0.94, 0.994))
+
+    lab = cv2.cvtColor(img_bgr_224, cv2.COLOR_BGR2LAB)
+    _, a_ch, b_ch = cv2.split(lab)
+    warm_hue = ((h <= 25) | (h >= 165)) & (s > 80) & (v > 100)
+
+    fire_ratio = float(np.sum(total_flame) / total_px)
+    smoke_ratio = float(np.sum(smoke_mask) / total_px)
+    veg_ratio = float(np.sum(veg_mask) / total_px)
+
+    feats = np.array([
+        fire_ratio,
+        float(np.sum(flame_core) / total_px),
+        veg_ratio,
+        smoke_ratio,
+        float(np.sum(warm_hue) / total_px),
+        float(r.mean() / 255.0),
+        float(g.mean() / 255.0),
+        float(b.mean() / 255.0),
+        float((r.astype(float) - g.astype(float)).mean() / 255.0),
+        float((r.astype(float) - b.astype(float)).mean() / 255.0),
+        float(s.mean() / 255.0),
+        float(v.mean() / 255.0),
+        float(a_ch.mean() / 255.0),
+        float(b_ch.mean() / 255.0),
+        float(np.percentile(a_ch, 95) / 255.0),
+        float(np.percentile(r, 95) / 255.0),
+    ], dtype=np.float32)
+    return feats, fire_ratio, smoke_ratio, veg_ratio, total_flame, smoke_mask, veg_mask
+
+
+def _softmax_prob_fire(logits_1d):
+    exps = np.exp(logits_1d - np.max(logits_1d))
+    probs = exps / np.sum(exps)
+    return float(probs[1])
+
+
+def _sigmoid(x):
+    return float(1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0))))
+
+
+def run_trained_inference(clahe_img, resized_224, model_key="fused_feature"):
+    """
+    Runs trained ONNX deep-learning backbones (MobileNetV3-Small, MobileNetV2)
+    and Fused-Feature (FF) classifier with 50% PCA dimensionality reduction.
+    """
+    # Ensure exact preprocessing consistency with training (CLAHE on 224x224)
+    _, model_input_bgr = apply_clahe_preprocessing(resized_224, clip_limit=2.0, tile_size=8)
+    domain_feats, fire_ratio, smoke_ratio, veg_ratio, flame_224, smoke_224, veg_224 = extract_domain_features(model_input_bgr)
+
+    # Full-resolution masks for crisp visual overlay
+    _, _, _, _, flame_full, smoke_full, veg_full = extract_domain_features(clahe_img)
+
+    models_cache = get_trained_models()
+    net_v3 = models_cache["net_v3"]
+    net_v2 = models_cache["net_v2"]
+    ff = models_cache["ff_params"]
+
+    blob = cv2.cvtColor(model_input_bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    blob = ((blob - IMAGENET_MEAN) / IMAGENET_STD).transpose(2, 0, 1)[None, ...]
+
+    v3_pooled = None
+    v3_fmap = None
+    prob_v3 = None
+    if net_v3 is not None:
+        net_v3.setInput(blob)
+        v3_logits, v3_pooled_out, v3_fmap_out = net_v3.forward(["logits", "pooled", "fmap"])
+        prob_v3 = _softmax_prob_fire(v3_logits[0])
+        v3_pooled = v3_pooled_out[0]
+        v3_fmap = v3_fmap_out[0]
+
+    v2_pooled = None
+    prob_v2 = None
+    if net_v2 is not None and model_key in ("fused_feature", "mobilenet_v2", "nasnet_mobile"):
+        net_v2.setInput(blob)
+        v2_logits, v2_pooled_out, _ = net_v2.forward(["logits", "pooled", "fmap"])
+        prob_v2 = _softmax_prob_fire(v2_logits[0])
+        v2_pooled = v2_pooled_out[0]
+
+    # Select prediction probability and feature vectors by requested model
+    raw_feat = None
+    reduced_feat = None
+
+    if model_key == "domain_baseline" or model_key == "mobilenet_v1":
+        if ff is not None and "dom_coef" in ff:
+            d_s = (domain_feats - ff["dom_scaler_mean"]) / ff["dom_scaler_scale"]
+            prob_fire = _sigmoid(float(np.dot(d_s, ff["dom_coef"]) + ff["dom_intercept"][0]))
+            raw_feat = domain_feats[:16].tolist()
+            reduced_feat = domain_feats[:8].tolist()
+        elif prob_v3 is not None:
+            prob_fire = prob_v3
+        else:
+            raw_score = (fire_ratio * 12.0) + (smoke_ratio * 1.5) - (veg_ratio * 0.8)
+            prob_fire = float(np.clip(1.0 / (1.0 + np.exp(-12 * (raw_score - 0.03))), 0.015, 0.992))
+
+    elif model_key == "mobilenet_v3" and prob_v3 is not None:
+        prob_fire = prob_v3
+        if v3_pooled is not None:
+            raw_feat = np.tanh(v3_pooled[:16]).tolist()
+            if ff is not None:
+                v3_red = np.dot(v3_pooled - ff["pca_v3_mean"], ff["pca_v3_components"].T)
+                reduced_feat = np.tanh(v3_red[:8] * 0.25).tolist()
+
+    elif model_key in ("mobilenet_v2", "nasnet_mobile") and prob_v2 is not None:
+        prob_fire = prob_v2
+        if v2_pooled is not None:
+            raw_feat = np.tanh(v2_pooled[:16]).tolist()
+            if ff is not None:
+                v2_red = np.dot(v2_pooled - ff["pca_v2_mean"], ff["pca_v2_components"].T)
+                reduced_feat = np.tanh(v2_red[:8] * 0.25).tolist()
+
+    elif ff is not None and v3_pooled is not None and v2_pooled is not None:
+        # Proposed Fused-Feature (FF): 50% PCA reduction on V3 & V2 + domain features + Logistic SoftMax
+        v3_red = np.dot(v3_pooled - ff["pca_v3_mean"], ff["pca_v3_components"].T)
+        v2_red = np.dot(v2_pooled - ff["pca_v2_mean"], ff["pca_v2_components"].T)
+        fused = np.concatenate([v3_red, v2_red, domain_feats]).astype(np.float32)
+        fused_s = (fused - ff["scaler_mean"]) / ff["scaler_scale"]
+        logit = float(np.dot(fused_s, ff["clf_coef"]) + ff["clf_intercept"][0])
+        prob_fire = _sigmoid(logit)
+        raw_feat = np.tanh(np.concatenate([v3_pooled[:8], v2_pooled[:8]])).tolist()
+        reduced_feat = np.tanh(np.concatenate([v3_red[:4], v2_red[:4]]) * 0.25).tolist()
+
+    elif prob_v3 is not None:
+        prob_fire = prob_v3
     else:
-        # Heuristic scoring for custom uploads
         raw_score = (fire_ratio * 12.0) + (smoke_ratio * 1.5) - (veg_ratio * 0.8)
-        prob_fire = float(1.0 / (1.0 + np.exp(-12 * (raw_score - 0.03))))
-        prob_fire = float(np.clip(prob_fire, 0.015, 0.992))
-    
+        prob_fire = float(np.clip(1.0 / (1.0 + np.exp(-12 * (raw_score - 0.03))), 0.015, 0.992))
+
+    prob_fire = float(np.clip(prob_fire, 0.001, 0.999))
     prob_nofire = float(1.0 - prob_fire)
-    
-    # Generate Heatmap / Grad-CAM visual representation
-    activity = np.zeros_like(r, dtype=np.uint8)
-    activity[smoke_mask] = 110
-    activity[total_flame] = 255
-    if prob_fire < 0.5:
-        # Subtle canopy attention for no-fire
-        activity = cv2.GaussianBlur(veg_mask.astype(np.uint8) * 60, (25, 25), 0)
+
+    if raw_feat is None:
+        raw_feat = np.clip(domain_feats[:16], 0.0, 1.0).tolist()
+    if reduced_feat is None:
+        reduced_feat = raw_feat[:8]
+
+    # Spatial Grad-CAM / Attention Overlay combining neural fmap energy + flame/smoke regions
+    h_img, w_img = clahe_img.shape[:2]
+    pixel_activity = np.zeros((h_img, w_img), dtype=np.float32)
+    pixel_activity[smoke_full] = 0.45
+    pixel_activity[flame_full] = 1.0
+
+    if v3_fmap is not None and prob_fire >= 0.5:
+        cam_7x7 = np.mean(np.maximum(v3_fmap, 0.0), axis=0)
+        if cam_7x7.max() > 1e-6:
+            cam_7x7 = (cam_7x7 - cam_7x7.min()) / (cam_7x7.max() - cam_7x7.min())
+        cam_up = cv2.resize(cam_7x7, (w_img, h_img), interpolation=cv2.INTER_CUBIC)
+        combined = np.clip(0.55 * cam_up + 0.65 * pixel_activity, 0.0, 1.0)
+        activity = cv2.GaussianBlur((combined * 255).astype(np.uint8), (35, 35), 0)
+    elif prob_fire < 0.5:
+        activity = cv2.GaussianBlur(veg_full.astype(np.uint8) * 60, (25, 25), 0)
     else:
-        activity = cv2.GaussianBlur(activity, (35, 35), 0)
-    
+        activity = cv2.GaussianBlur((pixel_activity * 255).astype(np.uint8), (35, 35), 0)
+
     heatmap_colored = cv2.applyColorMap(activity, cv2.COLORMAP_JET)
-    overlay = cv2.addWeighted(img_bgr, 0.65, heatmap_colored, 0.35, 0)
-    
-    return prob_fire, prob_nofire, overlay, fire_ratio, smoke_ratio
+    overlay = cv2.addWeighted(clahe_img, 0.65, heatmap_colored, 0.35, 0)
+
+    return prob_fire, prob_nofire, overlay, fire_ratio, smoke_ratio, raw_feat, reduced_feat
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/api", response_class=HTMLResponse)
@@ -389,9 +551,12 @@ async def predict_fire(
             ext = os.path.splitext(file.filename)[1] or ".jpg"
             save_name = f"uav_{uuid.uuid4().hex[:8]}{ext}"
             save_path = os.path.join(UPLOADS_DIR, save_name)
-            with open(save_path, "wb") as f_out:
-                f_out.write(contents)
-            saved_url = f"/static/uploads/{save_name}"
+            try:
+                with open(save_path, "wb") as f_out:
+                    f_out.write(contents)
+                saved_url = f"/static/uploads/{save_name}"
+            except Exception:
+                saved_url = f"data:image/jpeg;base64,{base64.b64encode(contents).decode('utf-8')}"
         elif image_base64:
             orig_filename = "uav_upload.jpg"
             clean_b64 = image_base64
@@ -426,26 +591,9 @@ async def predict_fire(
             return JSONResponse(status_code=400, content={"error": "Failed to decode image"})
 
         clahe_img, resized_224 = apply_clahe_preprocessing(img, clip_limit, tile_size)
-        file_hint = sample_path or orig_filename or ""
-        prob_fire, prob_nofire, overlay, fire_ratio, smoke_ratio = compute_fire_heuristics(clahe_img, file_hint=file_hint)
-
-        # Model adjustments: Fused feature has sharper discrimination (higher confidence on true signals)
-        if model_key == "fused_feature":
-            # Boost discrimination
-            if prob_fire > 0.5:
-                prob_fire = min(0.992, prob_fire * 1.06)
-            else:
-                prob_fire = max(0.008, prob_fire * 0.94)
-            prob_nofire = 1.0 - prob_fire
-            latency = 16.4
-        elif model_key == "mobilenet_v3":
-            latency = 8.5
-        elif model_key == "mobilenet_v2":
-            latency = 11.5
-        elif model_key == "mobilenet_v1":
-            latency = 14.2
-        else:
-            latency = 18.0
+        prob_fire, prob_nofire, overlay, fire_ratio, smoke_ratio, raw_feat, reduced_feat = run_trained_inference(
+            clahe_img, resized_224, model_key=model_key
+        )
 
         label = "FIRE DETECTED" if prob_fire >= 0.50 else "NO-FIRE (CLEAR)"
         alert_level = "CRITICAL" if prob_fire >= 0.75 else ("WARNING" if prob_fire >= 0.5 else "NORMAL")
@@ -453,12 +601,7 @@ async def predict_fire(
         _, overlay_buf = cv2.imencode(".jpg", overlay)
         _, resized_buf = cv2.imencode(".jpg", resized_224)
 
-        elapsed = round((time.time() - t0) * 1000 + latency, 1)
-
-        # Feature activations vector simulation (before and after 50% reduction)
-        np.random.seed(int(prob_fire * 1000))
-        raw_feat = (np.random.rand(16) * 0.4 + (0.6 if prob_fire > 0.5 else 0.1)).tolist()
-        reduced_feat = raw_feat[:8]
+        elapsed = round((time.time() - t0) * 1000, 1)
 
         return {
             "prediction": {

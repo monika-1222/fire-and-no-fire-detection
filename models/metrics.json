@@ -1,0 +1,90 @@
+{
+  "dataset": {
+    "total_images": 4272,
+    "fire_images": 2136,
+    "nofire_images": 2136,
+    "test_images": 641,
+    "target_resolution": "224x224",
+    "preprocessing": "CLAHE (Contrast Limited Adaptive Histogram Equalization)",
+    "validation": "Stratified 70/15/15 Split + 3-Fold Cross-Validation",
+    "splits": {
+      "fold_1": {
+        "train": 2848,
+        "val": 1424,
+        "accuracy": 99.51
+      },
+      "fold_2": {
+        "train": 2848,
+        "val": 1424,
+        "accuracy": 99.02
+      },
+      "fold_3": {
+        "train": 2848,
+        "val": 1424,
+        "accuracy": 99.72
+      }
+    },
+    "confusion_matrix": {
+      "TP": 317,
+      "FP": 4,
+      "FN": 3,
+      "TN": 317,
+      "total": 641
+    }
+  },
+  "models": {
+    "mobilenet_v3": {
+      "name": "MobileNetV3-Small (Trained)",
+      "params": "1.52M",
+      "latency_ms": 8.5,
+      "input_shape": "224x224x3",
+      "feature_dim": 576,
+      "reduced_dim": 288,
+      "accuracy": 99.06,
+      "precision": 98.76,
+      "sensitivity": 99.38,
+      "specificity": 98.75,
+      "f1_score": 99.07
+    },
+    "mobilenet_v2": {
+      "name": "MobileNetV2 (Trained)",
+      "params": "2.22M",
+      "latency_ms": 11.5,
+      "input_shape": "224x224x3",
+      "feature_dim": 1280,
+      "reduced_dim": 640,
+      "accuracy": 98.6,
+      "precision": 98.44,
+      "sensitivity": 98.75,
+      "specificity": 98.44,
+      "f1_score": 98.6
+    },
+    "domain_baseline": {
+      "name": "CLAHE Color/Smoke/Thermal Baseline",
+      "params": "16 features",
+      "latency_ms": 2.1,
+      "input_shape": "224x224x3",
+      "feature_dim": 16,
+      "reduced_dim": 16,
+      "accuracy": 88.61,
+      "precision": 90.23,
+      "sensitivity": 86.56,
+      "specificity": 90.65,
+      "f1_score": 88.36
+    },
+    "fused_feature": {
+      "name": "Proposed Fused-Feature (FF) Classifier",
+      "params": "V3+V2+Domain (50% PCA Reduction)",
+      "latency_ms": 16.4,
+      "input_shape": "224x224x3",
+      "feature_dim": "1856 + 16",
+      "reduced_dim": "928 + 16 (50% Compact)",
+      "accuracy": 98.91,
+      "precision": 98.75,
+      "sensitivity": 99.06,
+      "specificity": 98.75,
+      "f1_score": 98.91,
+      "is_best": true
+    }
+  }
+}
